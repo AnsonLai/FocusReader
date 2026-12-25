@@ -1,0 +1,1065 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FocusReader</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 100%/1.5 system-ui, sans-serif;
+      --paper: #f4f3ed;
+      --surface: #fffefa;
+      --ink: #192c29;
+      --muted: #50645e;
+      --line: #d4dad1;
+      --accent: #14634f;
+      --tint: #e3efe6;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--paper); color: var(--ink); }
+    main { max-width: 64rem; margin: auto; padding: clamp(1rem, 4vw, 2.75rem); }
+    header { margin-bottom: 1.75rem; }
+    h1, h2, p { margin: 0; }
+    h1 { font: 700 clamp(2.5rem, 7vw, 4rem)/1 Georgia, serif; letter-spacing: -.055em; }
+    h2 { font-size: 1.1rem; }
+    header p { margin-top: .65rem; color: var(--muted); }
+    button, select, textarea, input { font: inherit; }
+    button, select, input[type="url"] {
+      min-height: 2.65rem;
+      border: 1px solid var(--line);
+      border-radius: .55rem;
+      padding: .45rem .8rem;
+      background: var(--surface);
+      color: var(--ink);
+    }
+    button { font-weight: 650; cursor: pointer; }
+    button:hover:not(:disabled) { border-color: var(--accent); background: var(--tint); }
+    button:disabled { opacity: .55; cursor: default; }
+    .primary { background: var(--accent); border-color: var(--accent); color: white; }
+    .primary:hover:not(:disabled) { background: #104f40; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    input[type="range"], progress { accent-color: var(--accent); }
+
+    .tabs { display: flex; gap: .35rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+    .tab { border: 0; background: transparent; color: var(--muted); border-radius: .55rem .55rem 0 0; }
+    .tab[aria-selected="true"] { background: var(--tint); color: var(--accent); box-shadow: inset 0 -3px var(--accent); }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; padding: clamp(.9rem, 3vw, 1.4rem); }
+    .row { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+    .spread { justify-content: space-between; }
+    .meta, .status { font-size: .875rem; color: var(--muted); }
+    .status:empty { display: none; }
+    .source { margin-top: 1rem; }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 9rem;
+      margin: .65rem 0;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: .6rem;
+      padding: .8rem;
+      background: var(--surface);
+      color: inherit;
+    }
+    details { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .75rem; }
+    summary { width: fit-content; cursor: pointer; font-weight: 650; }
+    #url-form { margin-top: .65rem; }
+    #source-url { flex: 1 1 15rem; min-width: 0; }
+    #url-status, #source-status, #export-status { margin-top: .5rem; }
+    .book { margin-top: .85rem; padding: .75rem; border-radius: .6rem; background: var(--tint); }
+    #book-title { margin-bottom: .5rem; font-weight: 650; overflow-wrap: anywhere; }
+    #chapter { max-width: 100%; min-width: 0; }
+
+    .stage {
+      --focal-point: 35%;
+      container-type: inline-size;
+      position: relative;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      min-height: 10rem;
+      border-radius: .65rem;
+      background: #152c29;
+      color: #f7f9f3;
+    }
+    .stage::before, .stage::after {
+      content: "";
+      position: absolute;
+      left: var(--focal-point);
+      width: 2px;
+      height: 1rem;
+      transform: translateX(-50%);
+      background: #ff987f;
+    }
+    .stage::before { top: 0; }
+    .stage::after { bottom: 0; }
+    .word {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      position: absolute;
+      left: var(--focal-point);
+      width: 100%;
+      transform: translateX(-50%);
+      white-space: pre;
+      font: 650 min(clamp(1.65rem, 7cqi, 3.5rem), var(--fit, 100cqi))/1.2 ui-monospace, Consolas, monospace;
+    }
+    #word-left { text-align: right; }
+    #word-focus { color: #ff987f; }
+    .playback { margin-top: .9rem; }
+    .pace { flex: 1 1 13rem; max-width: 22rem; }
+    .pace input { flex: 1; min-width: 5rem; }
+    #pace-value { min-width: 6.5ch; font-variant-numeric: tabular-nums; }
+    progress { display: block; width: 100%; height: .65rem; margin: .8rem 0 .3rem; }
+
+    .bionic-options { margin-bottom: .85rem; gap: .6rem 1.1rem; }
+    .bionic-options label { font-size: .875rem; font-weight: 650; }
+    #bold-percent { width: 7rem; }
+    #bold-value { min-width: 3ch; font-variant-numeric: tabular-nums; }
+    .bionic-preview {
+      --reading-bg: #f7f7f0;
+      --reading-ink: #202b27;
+      --reading-soft: #53645d;
+      --reading-muted: #64726b;
+      max-height: 28rem;
+      min-height: 12rem;
+      overflow: auto;
+      border-radius: .65rem;
+      padding: clamp(1rem, 4vw, 2.25rem);
+      background: var(--reading-bg);
+      color: var(--reading-ink);
+      font: 1.18rem/1.85 Georgia, serif;
+    }
+    .bionic-preview[data-theme="sepia"] {
+      --reading-bg: #f3e6cd; --reading-ink: #392b20; --reading-soft: #69503a; --reading-muted: #725c48;
+    }
+    .bionic-preview[data-theme="dark"] {
+      --reading-bg: #152c29; --reading-ink: #f7f9f3; --reading-soft: #b7c9bf; --reading-muted: #9db1a6;
+    }
+    .bionic-preview[data-contrast="medium"] .word-tail { color: var(--reading-soft); }
+    .bionic-preview[data-contrast="high"] .word-tail { color: var(--reading-muted); }
+    .bionic-content { max-width: 65ch; margin-inline: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .bionic-actions { margin-top: .85rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>FocusReader</h1>
+      <p>Read one word at a time or see bold word beginnings in context.</p>
+    </header>
+
+    <div class="tabs" role="tablist" aria-label="Reading mode">
+      <button class="tab" id="speed-tab" type="button" role="tab" aria-selected="true" aria-controls="speed-panel">Speed Reader</button>
+      <button class="tab" id="bionic-tab" type="button" role="tab" aria-selected="false" aria-controls="bionic-panel" tabindex="-1">Bionic Reading</button>
+    </div>
+
+    <section class="card" id="speed-panel" role="tabpanel" aria-labelledby="speed-tab">
+      <div class="stage" id="stage">
+        <div class="word" id="speed-word" role="img"><span id="word-left"></span><span id="word-focus"></span><span id="word-right"></span></div>
+        <p id="speed-empty" hidden>Load text to start reading.</p>
+      </div>
+      <div class="row spread playback">
+        <div class="row">
+          <button class="primary" id="play" type="button">Play</button>
+          <button id="reset" type="button">Reset</button>
+        </div>
+        <div class="row pace">
+          <label for="pace">Speed</label>
+          <input id="pace" type="range" min="100" max="1000" step="25" value="300">
+          <span id="pace-value">300 WPM</span>
+        </div>
+      </div>
+      <progress id="progress" aria-label="Reading progress" max="1" value="0"></progress>
+      <div class="row spread meta">
+        <span id="position"></span>
+        <span><kbd>Space</kbd> to play or pause</span>
+      </div>
+    </section>
+
+    <section class="card" id="bionic-panel" role="tabpanel" aria-labelledby="bionic-tab" hidden>
+      <div class="row bionic-options">
+        <div class="row">
+          <label for="bold-percent">Bold start</label>
+          <input id="bold-percent" type="range" min="20" max="80" step="5" value="50">
+          <span class="meta" id="bold-value">50%</span>
+        </div>
+        <div class="row">
+          <label for="contrast">Contrast</label>
+          <select id="contrast"><option value="none">None</option><option value="medium">Medium</option><option value="high">High</option></select>
+        </div>
+        <div class="row">
+          <label for="theme">Theme</label>
+          <select id="theme"><option value="light">Light</option><option value="sepia">Sepia</option><option value="dark">Dark</option></select>
+        </div>
+      </div>
+      <div class="bionic-preview" id="bionic-preview" role="region" aria-label="Converted text" tabindex="0">
+        <p class="bionic-content" id="bionic-content"></p>
+      </div>
+      <div class="row bionic-actions">
+        <button class="primary" id="copy" type="button">Copy formatted text</button>
+        <button id="download" type="button">Download HTML</button>
+      </div>
+      <p class="status" id="export-status" role="status"></p>
+    </section>
+
+    <section class="card source" aria-labelledby="source-heading">
+      <div class="row spread">
+        <h2 id="source-heading"><label for="source-text">Your text</label></h2>
+        <span class="meta" id="save-status"></span>
+      </div>
+      <textarea id="source-text" placeholder="Paste or type something to read…" spellcheck="false"></textarea>
+      <div class="row">
+        <button class="primary" id="load" type="button">Load text</button>
+        <button id="open-file" type="button">Open TXT or EPUB</button>
+        <input id="source-file" type="file" accept=".txt,.epub,text/plain,application/epub+zip" hidden>
+        <button id="sample" type="button">Use sample</button>
+      </div>
+      <div class="book" id="book" hidden>
+        <p id="book-title"></p>
+        <div class="row">
+          <label for="chapter">Book section</label>
+          <select id="chapter"></select>
+        </div>
+      </div>
+      <p class="status" id="source-status" role="status"></p>
+      <details>
+        <summary>Extract text from a URL</summary>
+        <form class="row" id="url-form">
+          <input id="source-url" type="url" aria-label="Article URL" placeholder="https://example.com/article" required>
+          <button id="extract" type="submit">Extract</button>
+        </form>
+        <p class="status" id="url-status" role="status"></p>
+      </details>
+    </section>
+  </main>
+
+  <script>
+    'use strict';
+
+    const byId = (id) => document.getElementById(id);
+    const sourceText = byId('source-text');
+    const saveStatus = byId('save-status');
+    const sourceStatus = byId('source-status');
+    const sampleText = 'At dawn, the bakery window was already glowing. Mara followed the smell of fresh bread down the quiet street and stopped just as the first tray came out of the oven.\n\nShe bought two rolls and carried them to the river. The city was starting to stir, but there was still time to finish breakfast on the steps.';
+    const storageKey = 'focusreader.text';
+    const activeBookStorageKey = 'focusreader.activeBook';
+    let sourceRevision = 0;
+    let bookChapters = [];
+    let activeBookKey = '';
+    let activeChapter = 0;
+    let bookScroll = 0;
+    let pendingBookScroll = false;
+    let placeTimer = null;
+
+    function loadLocal(key, fallback) {
+      try {
+        return localStorage.getItem(key) ?? fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    function saveLocal(key, value) {
+      try {
+        localStorage.setItem(key, value);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    const graphemeSegmenter = typeof Intl.Segmenter === 'function'
+      ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+      : null;
+    const wordSegmenter = typeof Intl.Segmenter === 'function'
+      ? new Intl.Segmenter(undefined, { granularity: 'word' })
+      : null;
+
+    function graphemes(text) {
+      return graphemeSegmenter
+        ? Array.from(graphemeSegmenter.segment(text), ({ segment }) => segment)
+        : Array.from(text);
+    }
+
+    // Speed Reader consumes whitespace-delimited tokens and owns its playback state.
+    const pace = byId('pace');
+    const play = byId('play');
+    const reset = byId('reset');
+    const wordDisplay = byId('speed-word');
+    const progress = byId('progress');
+    const speed = { text: '', words: [], index: 0, timer: null, playing: false, finished: false };
+
+    function renderSpeed() {
+      const word = speed.words[speed.index] ?? '';
+      const letters = graphemes(word);
+      const focusIndex = Math.max(0, Math.round((letters.length + 1) * .4) - 1);
+      const left = letters.slice(0, focusIndex).join('');
+      const right = letters.slice(focusIndex + 1).join('');
+      byId('word-left').textContent = left;
+      byId('word-focus').textContent = letters[focusIndex] ?? '';
+      byId('word-right').textContent = right;
+      const fit = Math.min(52 / (focusIndex + 1), 97 / Math.max(1, letters.length - focusIndex));
+      wordDisplay.style.setProperty('--fit', fit + 'cqi');
+      wordDisplay.setAttribute('aria-label', word);
+      wordDisplay.hidden = !word;
+      byId('speed-empty').hidden = Boolean(word);
+      play.disabled = reset.disabled = !word;
+      play.textContent = speed.playing ? 'Pause' : speed.finished ? 'Replay' : 'Play';
+      progress.max = speed.words.length || 1;
+      progress.value = speed.finished ? speed.words.length : speed.index;
+      byId('position').textContent = word
+        ? (speed.index + 1).toLocaleString() + ' / ' + speed.words.length.toLocaleString() + ' words'
+        : '0 words';
+      queueBookPlace();
+    }
+
+    function pauseSpeed() {
+      clearTimeout(speed.timer);
+      speed.timer = null;
+      speed.playing = false;
+      renderSpeed();
+    }
+
+    function resetSpeed() {
+      speed.index = 0;
+      speed.finished = false;
+      pauseSpeed();
+    }
+
+    function loadSpeed(text) {
+      speed.text = text;
+      speed.words = text.match(/\S+/gu) ?? [];
+      resetSpeed();
+    }
+
+    function scheduleNextWord() {
+      clearTimeout(speed.timer);
+      const word = speed.words[speed.index];
+      const multiplier = /[.!?…]["'”’»)\]]*$/u.test(word) ? 2.5
+        : /[,;:]["'”’»)\]]*$/u.test(word) ? 1.5 : 1;
+      speed.timer = setTimeout(() => {
+        if (speed.index === speed.words.length - 1) {
+          speed.finished = true;
+          pauseSpeed();
+          return;
+        }
+        speed.index++;
+        renderSpeed();
+        scheduleNextWord();
+      }, 60000 / Number(pace.value) * multiplier);
+    }
+
+    function toggleSpeed() {
+      if (speed.playing) {
+        pauseSpeed();
+        return;
+      }
+      if (!speed.words.length) return;
+      if (speed.finished) speed.index = 0;
+      speed.finished = false;
+      speed.playing = true;
+      renderSpeed();
+      scheduleNextWord();
+    }
+
+    function updatePace() {
+      const label = pace.value + ' WPM';
+      byId('pace-value').textContent = label;
+      pace.setAttribute('aria-valuetext', label);
+    }
+
+    pace.value = loadLocal('focusreader.pace', '300');
+    updatePace();
+    pace.addEventListener('input', () => {
+      updatePace();
+      saveLocal('focusreader.pace', pace.value);
+      if (speed.playing) scheduleNextWord();
+    });
+    play.addEventListener('click', toggleSpeed);
+    reset.addEventListener('click', resetSpeed);
+    window.addEventListener('keydown', (event) => {
+      const interactive = event.target instanceof Element
+        && event.target.closest('button, input, textarea, select, summary, a, [contenteditable]');
+      if (event.code !== 'Space' || event.defaultPrevented || interactive || byId('speed-panel').hidden
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !speed.words.length) return;
+      event.preventDefault();
+      if (!event.repeat) toggleSpeed();
+    });
+
+    // Bionic formatting keeps the original whitespace and never inserts source text as markup.
+    const boldPercent = byId('bold-percent');
+    const contrast = byId('contrast');
+    const theme = byId('theme');
+    const preview = byId('bionic-preview');
+    const content = byId('bionic-content');
+    const copy = byId('copy');
+    const download = byId('download');
+    const exportStatus = byId('export-status');
+    let conversionFrame = null;
+
+    function* readingSegments(text) {
+      if (wordSegmenter) {
+        // Segment one line at a time so long chapters do not pass through one large iterator.
+        for (const [line] of text.matchAll(/[^\n]+|\n/gu)) {
+          if (line === '\n') {
+            yield { segment: line, isWordLike: false };
+            continue;
+          }
+          yield* wordSegmenter.segment(line);
+        }
+        return;
+      }
+      for (const [segment, word] of text.matchAll(/([\p{L}\p{N}][\p{L}\p{M}\p{N}]*)|[^\p{L}\p{N}]+/gu)) {
+        yield { segment, isWordLike: Boolean(word) };
+      }
+    }
+
+    function buildBionicText(text, fraction) {
+      const fragment = document.createDocumentFragment();
+      for (const { segment, isWordLike } of readingSegments(text)) {
+        if (!isWordLike) {
+          fragment.append(segment);
+          continue;
+        }
+
+        const letters = graphemes(segment);
+        const cutoff = Math.ceil(letters.length * fraction);
+        const bold = document.createElement('b');
+        bold.textContent = letters.slice(0, cutoff).join('');
+        fragment.append(bold);
+
+        if (cutoff < letters.length) {
+          const tail = document.createElement('span');
+          tail.className = 'word-tail';
+          tail.textContent = letters.slice(cutoff).join('');
+          fragment.append(tail);
+        }
+      }
+      return fragment;
+    }
+
+    function renderBionic() {
+      conversionFrame = null;
+      if (byId('bionic-panel').hidden) return;
+      const text = sourceText.value;
+      const hasText = Boolean(text.trim());
+      preview.dataset.theme = theme.value;
+      preview.dataset.contrast = contrast.value;
+      byId('bold-value').textContent = boldPercent.value + '%';
+      boldPercent.setAttribute('aria-valuetext', boldPercent.value + '%');
+      copy.disabled = download.disabled = !hasText;
+      content.replaceChildren(hasText
+        ? buildBionicText(text, Number(boldPercent.value) / 100)
+        : 'Add text below to see the conversion.');
+      if (activeBookKey) {
+        preview.scrollTop = bookScroll * Math.max(0, preview.scrollHeight - preview.clientHeight);
+        pendingBookScroll = false;
+      }
+    }
+
+    function queueConversion() {
+      exportStatus.textContent = '';
+      if (!byId('bionic-panel').hidden && conversionFrame === null) {
+        conversionFrame = requestAnimationFrame(renderBionic);
+      }
+    }
+
+    function convertedMarkup() {
+      const output = document.createElement('div');
+      output.style.whiteSpace = 'pre-wrap';
+      output.style.overflowWrap = 'anywhere';
+      output.append(buildBionicText(sourceText.value, Number(boldPercent.value) / 100));
+      return output.outerHTML;
+    }
+
+    for (const setting of [boldPercent, contrast, theme]) {
+      const fallback = setting.value;
+      setting.value = loadLocal('focusreader.' + setting.id, fallback);
+      if (!setting.value) setting.value = fallback;
+      setting.addEventListener('input', () => {
+        saveLocal('focusreader.' + setting.id, setting.value);
+        queueConversion();
+      });
+    }
+
+    copy.addEventListener('click', async () => {
+      const text = sourceText.value;
+      if (!text.trim()) return;
+      const html = convertedMarkup();
+      exportStatus.textContent = '';
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' })
+        })]);
+        exportStatus.textContent = 'Formatted text copied.';
+      } catch {
+        exportStatus.textContent = 'Clipboard access is unavailable. Use Download HTML to save the formatting.';
+      }
+    });
+
+    download.addEventListener('click', () => {
+      if (!sourceText.value.trim()) return;
+      const html = '<!doctype html><html><head><meta charset="utf-8">'
+        + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        + '<title>FocusReader conversion</title>'
+        + '<style>body{max-width:65ch;margin:2rem auto;padding:0 1rem;font:1.15rem/1.8 Georgia,serif}</style>'
+        + '</head><body>' + convertedMarkup() + '</body></html>';
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'focusreader-conversion.html';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    // EPUB uses a ZIP directory to locate files. Read only the metadata and
+    // spine documents, leaving images, fonts, and other assets in the archive.
+    const epubEntryLimit = 2 * 1024 * 1024;
+    const epubContentLimit = 32 * 1024 * 1024;
+    const utf8 = new TextDecoder('utf-8', { fatal: true });
+    const epubOrigin = 'https://epub.invalid';
+
+    async function openEpubArchive(file) {
+      const invalidArchive = 'This EPUB has an invalid or damaged ZIP archive.';
+      const read = async (start, end) => new DataView(await file.slice(start, end).arrayBuffer());
+      const tailStart = Math.max(0, file.size - 65557);
+      const tail = await read(tailStart, file.size);
+      let end = tail.byteLength - 22;
+      while (end >= 0 && (tail.getUint32(end, true) !== 0x06054b50
+        || end + 22 + tail.getUint16(end + 20, true) !== tail.byteLength)) {
+        end--;
+      }
+      if (end < 0) throw new Error(invalidArchive);
+
+      const count = tail.getUint16(end + 10, true);
+      const size = tail.getUint32(end + 12, true);
+      const offset = tail.getUint32(end + 16, true);
+      if (tail.getUint16(end + 4, true) || tail.getUint16(end + 6, true)
+        || count !== tail.getUint16(end + 8, true) || count === 0xffff || size === 0xffffffff
+        || offset === 0xffffffff) {
+        throw new Error('This EPUB uses an unsupported ZIP layout.');
+      }
+      if (size > 8 * 1024 * 1024 || offset + size > tailStart + end) throw new Error(invalidArchive);
+
+      const directory = await read(offset, offset + size);
+      const entries = new Map();
+      let cursor = 0;
+      for (let index = 0; index < count; index++) {
+        if (cursor + 46 > size || directory.getUint32(cursor, true) !== 0x02014b50) {
+          throw new Error(invalidArchive);
+        }
+        const nameStart = cursor + 46;
+        const nameEnd = nameStart + directory.getUint16(cursor + 28, true);
+        const next = nameEnd + directory.getUint16(cursor + 30, true) + directory.getUint16(cursor + 32, true);
+        if (next > size) throw new Error(invalidArchive);
+        const path = utf8.decode(new Uint8Array(directory.buffer, nameStart, nameEnd - nameStart));
+        if (entries.has(path)) throw new Error(invalidArchive);
+        entries.set(path, {
+          flags: directory.getUint16(cursor + 8, true),
+          method: directory.getUint16(cursor + 10, true),
+          compressedSize: directory.getUint32(cursor + 20, true),
+          size: directory.getUint32(cursor + 24, true),
+          offset: directory.getUint32(cursor + 42, true)
+        });
+        cursor = next;
+      }
+
+      let bytesRead = 0;
+      return {
+        has: (path) => entries.has(path),
+        async text(path) {
+          const entry = entries.get(path);
+          if (!entry) throw new Error('The EPUB is missing a file referenced by the book.');
+          if (entry.flags & 1) throw new Error('This EPUB contains protected content.');
+          if (entry.size > epubEntryLimit || entry.compressedSize > 2 * epubEntryLimit
+            || bytesRead + entry.size > epubContentLimit) {
+            throw new Error('This EPUB contains too much text to open here.');
+          }
+          if (entry.offset + 30 > offset) throw new Error(invalidArchive);
+          const header = await read(entry.offset, entry.offset + 30);
+          if (header.getUint32(0, true) !== 0x04034b50 || header.getUint16(8, true) !== entry.method) {
+            throw new Error(invalidArchive);
+          }
+          if (header.getUint16(6, true) & 1) throw new Error('This EPUB contains protected content.');
+          const start = entry.offset + 30 + header.getUint16(26, true) + header.getUint16(28, true);
+          if (start + entry.compressedSize > offset) throw new Error(invalidArchive);
+          const data = file.slice(start, start + entry.compressedSize);
+          bytesRead += entry.size;
+          if (entry.method === 0) {
+            if (data.size !== entry.size) throw new Error(invalidArchive);
+            return decodeEpubText(new Uint8Array(await data.arrayBuffer()));
+          }
+          if (entry.method !== 8) throw new Error('This EPUB uses an unsupported ZIP compression format.');
+
+          let inflater;
+          try {
+            inflater = new DecompressionStream('deflate-raw');
+          } catch {
+            throw new Error('This browser cannot open compressed EPUB files. Try a current browser.');
+          }
+          const reader = data.stream().pipeThrough(inflater).getReader();
+          const output = new Uint8Array(entry.size);
+          let written = 0;
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (written + value.length > output.length) {
+                await reader.cancel();
+                throw new Error(invalidArchive);
+              }
+              output.set(value, written);
+              written += value.length;
+            }
+          } catch {
+            throw new Error(invalidArchive);
+          } finally {
+            reader.releaseLock();
+          }
+          if (written !== output.length) throw new Error(invalidArchive);
+          return decodeEpubText(output);
+        }
+      };
+    }
+
+    function decodeEpubText(bytes) {
+      if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+      if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+      return utf8.decode(bytes);
+    }
+
+    function epubPath(href, basePath = '') {
+      const base = epubOrigin + '/' + basePath.split('/').map(encodeURIComponent).join('/');
+      const url = new URL(href, base);
+      if (url.origin !== epubOrigin || url.username || url.password) {
+        throw new Error('This EPUB references a book section outside the archive.');
+      }
+      return decodeURIComponent(url.pathname.slice(1));
+    }
+
+    function parseEpubXml(text) {
+      const document = new DOMParser().parseFromString(text, 'application/xml');
+      if (document.getElementsByTagNameNS('*', 'parsererror').length) {
+        throw new Error('This EPUB contains invalid book metadata.');
+      }
+      return document;
+    }
+
+    function extractEpubChapter(markup, index) {
+      const page = document.createElement('template');
+      page.innerHTML = markup;
+      const body = page.content;
+      const documentTitle = body.querySelector('title')?.textContent.trim();
+      body.querySelectorAll('script, style, title, template, noscript, nav, rt, rp, [hidden], [aria-hidden="true"]')
+        .forEach((element) => element.remove());
+      const heading = body.querySelector('h1, h2, h3, h4, h5, h6')?.textContent.trim();
+      const blocks = new Set([
+        'address', 'article', 'aside', 'blockquote', 'caption', 'dd', 'div', 'dl', 'dt', 'figcaption',
+        'figure', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'li', 'main', 'ol', 'p',
+        'pre', 'section', 'table', 'tr', 'ul'
+      ]);
+      const pieces = [];
+
+      function collect(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          pieces.push(node.data.replace(/[\t\n\f\r ]+/g, ' '));
+          return;
+        }
+        if (node.localName === 'br') {
+          pieces.push('\n');
+          return;
+        }
+        const block = blocks.has(node.localName);
+        if (block) pieces.push('\n\n');
+        for (const child of node.childNodes) collect(child);
+        if (block) pieces.push('\n\n');
+        if (node.localName === 'td' || node.localName === 'th') pieces.push(' ');
+      }
+
+      collect(body);
+      const text = pieces.join('').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      return { title: heading || documentTitle || 'Section ' + (index + 1), text };
+    }
+
+    async function readEpub(file, isCurrent) {
+      const archive = await openEpubArchive(file);
+      if (!archive.has('META-INF/container.xml')) throw new Error('This archive is missing its EPUB container file.');
+      const container = parseEpubXml(await archive.text('META-INF/container.xml'));
+      const rootFile = container.getElementsByTagNameNS('*', 'rootfile')[0]?.getAttribute('full-path');
+      if (!rootFile) throw new Error('The EPUB does not identify a book package.');
+      const packagePath = epubPath(rootFile);
+      const protectedPaths = new Set();
+      if (archive.has('META-INF/encryption.xml')) {
+        const encryption = parseEpubXml(await archive.text('META-INF/encryption.xml'));
+        for (const ref of encryption.getElementsByTagNameNS('*', 'CipherReference')) {
+          const uri = ref.getAttribute('URI');
+          if (uri) protectedPaths.add(epubPath(uri));
+        }
+      }
+
+      async function readResource(path) {
+        if (protectedPaths.has(path)) throw new Error('This EPUB contains protected content.');
+        return archive.text(path);
+      }
+
+      const book = parseEpubXml(await readResource(packagePath));
+      const metadata = book.getElementsByTagNameNS('*', 'metadata')[0];
+      const title = metadata?.getElementsByTagNameNS('*', 'title')[0]?.textContent.trim()
+        || file.name.replace(/\.epub$/i, '');
+      const manifest = book.getElementsByTagNameNS('*', 'manifest')[0];
+      const spine = book.getElementsByTagNameNS('*', 'spine')[0];
+      if (!manifest || !spine) throw new Error('This EPUB does not define a reading order.');
+      const items = new Map(Array.from(manifest.getElementsByTagNameNS('*', 'item'),
+        (item) => [item.getAttribute('id'), item]));
+      const chapters = [];
+      for (const ref of spine.getElementsByTagNameNS('*', 'itemref')) {
+        if (!isCurrent()) return null;
+        if (ref.getAttribute('linear') === 'no') continue;
+        let item = items.get(ref.getAttribute('idref'));
+        if (!item) throw new Error('The EPUB reading order references a missing section.');
+        const visited = new Set();
+        while (item && !['application/xhtml+xml', 'text/html', 'image/svg+xml'].includes(item.getAttribute('media-type'))) {
+          if (visited.has(item)) throw new Error('The EPUB contains a circular section fallback.');
+          visited.add(item);
+          item = items.get(item.getAttribute('fallback'));
+        }
+        if (!item) continue;
+        const href = item.getAttribute('href');
+        if (!href) throw new Error('The EPUB reading order references a missing section.');
+        const markup = await readResource(epubPath(href, packagePath));
+        const chapter = extractEpubChapter(markup, chapters.length);
+        if (chapter.text) chapters.push(chapter);
+      }
+      if (!chapters.length) throw new Error('This EPUB has no readable text in its reading order.');
+      return { title, chapters };
+    }
+
+    // Every source loads plain text through the same entry point.
+    function rememberText() {
+      saveStatus.textContent = saveLocal(storageKey, sourceText.value)
+        ? 'Saved in this browser'
+        : 'Local saving unavailable';
+    }
+
+    function setReadingText(text) {
+      sourceRevision++;
+      sourceText.value = text;
+      rememberText();
+      loadSpeed(sourceText.value);
+      preview.scrollTop = 0;
+      queueConversion();
+    }
+
+    sourceText.addEventListener('input', () => {
+      sourceRevision++;
+      sourceStatus.textContent = '';
+      rememberText();
+      queueConversion();
+      queueBookPlace();
+    });
+    byId('load').addEventListener('click', () => {
+      loadSpeed(sourceText.value);
+      const status = speed.words.length
+        ? 'Loaded in Speed Reader.'
+        : 'Add some text before loading.';
+      if (byId('speed-panel').hidden && speed.words.length) {
+        activateTab(byId('speed-tab'));
+        play.focus();
+      }
+      sourceStatus.textContent = status;
+    });
+    byId('sample').addEventListener('click', () => {
+      setBook(null);
+      setReadingText(sampleText);
+      sourceStatus.textContent = 'Sample loaded.';
+    });
+
+    const chapterSelect = byId('chapter');
+
+    function placeKey(bookKey) {
+      return 'focusreader.place.' + bookKey;
+    }
+
+    function loadBookPlace() {
+      try {
+        return JSON.parse(loadLocal(placeKey(activeBookKey), 'null')) ?? {};
+      } catch {
+        return {};
+      }
+    }
+
+    function captureBookScroll() {
+      if (!activeBookKey || pendingBookScroll || byId('bionic-panel').hidden) return;
+      const distance = preview.scrollHeight - preview.clientHeight;
+      bookScroll = distance > 0 ? Math.min(1, Math.max(0, preview.scrollTop / distance)) : 0;
+    }
+
+    function saveBookPlace() {
+      clearTimeout(placeTimer);
+      placeTimer = null;
+      if (!activeBookKey) return;
+      captureBookScroll();
+      const loaded = speed.text === sourceText.value;
+      saveLocal(placeKey(activeBookKey), JSON.stringify({
+        chapter: activeChapter,
+        word: loaded ? speed.index : 0,
+        finished: loaded && speed.finished,
+        scroll: bookScroll,
+        edited: sourceText.value !== bookChapters[activeChapter].text
+      }));
+    }
+
+    function queueBookPlace() {
+      if (activeBookKey && placeTimer === null) {
+        placeTimer = setTimeout(saveBookPlace, 500);
+      }
+    }
+
+    preview.addEventListener('scroll', () => {
+      captureBookScroll();
+      queueBookPlace();
+    });
+    window.addEventListener('pagehide', saveBookPlace);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) saveBookPlace();
+    });
+
+    // Keep the most recent book's extracted text in IndexedDB. The small
+    // per-book position record also supports reopening the original file.
+    let bookDatabase;
+
+    function openBookDatabase() {
+      if (!bookDatabase) {
+        bookDatabase = new Promise((resolve, reject) => {
+          const request = indexedDB.open('FocusReader', 1);
+          request.onupgradeneeded = () => request.result.createObjectStore('books');
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+          request.onblocked = () => reject(new Error('Local book storage is busy.'));
+        });
+      }
+      return bookDatabase;
+    }
+
+    async function cacheBook(key, book) {
+      try {
+        const db = await openBookDatabase();
+        const transaction = db.transaction('books', 'readwrite');
+        transaction.objectStore('books').put({ key, book }, 'recent');
+      } catch {
+        // The position can still be restored when the original EPUB is opened again.
+      }
+    }
+
+    async function readCachedBook(key) {
+      try {
+        const db = await openBookDatabase();
+        const cached = await new Promise((resolve, reject) => {
+          const request = db.transaction('books').objectStore('books').get('recent');
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        return cached?.key === key ? cached.book : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function setBook(book, key = '') {
+      saveBookPlace();
+      activeBookKey = key;
+      activeChapter = 0;
+      bookScroll = 0;
+      pendingBookScroll = Boolean(book);
+      bookChapters = book?.chapters ?? [];
+      byId('book').hidden = !book;
+      byId('book-title').textContent = book?.title ?? '';
+      chapterSelect.replaceChildren(...bookChapters.map((chapter, index) =>
+        new Option((index + 1) + '. ' + chapter.title, String(index))
+      ));
+      saveLocal(activeBookStorageKey, key);
+    }
+
+    function openBook(book, key, draftText) {
+      setBook(book, key);
+      const place = loadBookPlace();
+      const knownChapter = Number.isInteger(place.chapter) && bookChapters[place.chapter];
+      activeChapter = knownChapter ? place.chapter : 0;
+      chapterSelect.selectedIndex = activeChapter;
+      const chapterText = bookChapters[activeChapter].text;
+      const text = knownChapter && place.edited && draftText !== undefined ? draftText : chapterText;
+      setReadingText(text);
+      if (knownChapter && Boolean(place.edited) === (text !== chapterText)) {
+        if (Number.isInteger(place.word) && speed.words.length) {
+          speed.index = Math.min(Math.max(0, place.word), speed.words.length - 1);
+          speed.finished = Boolean(place.finished) && speed.index === speed.words.length - 1;
+          renderSpeed();
+        }
+        if (Number.isFinite(place.scroll)) bookScroll = Math.min(1, Math.max(0, place.scroll));
+      }
+      saveBookPlace();
+    }
+
+    chapterSelect.addEventListener('change', () => {
+      saveBookPlace();
+      activeChapter = chapterSelect.selectedIndex;
+      bookScroll = 0;
+      pendingBookScroll = true;
+      setReadingText(bookChapters[activeChapter].text);
+      saveBookPlace();
+      sourceStatus.textContent = '';
+    });
+
+    const sourceFile = byId('source-file');
+    byId('open-file').addEventListener('click', () => sourceFile.click());
+    sourceFile.addEventListener('change', async () => {
+      const file = sourceFile.files[0];
+      sourceFile.value = '';
+      if (!file) return;
+      const revision = ++sourceRevision;
+      sourceStatus.textContent = 'Opening file…';
+      try {
+        const isEpub = /\.epub$/i.test(file.name) || file.type === 'application/epub+zip';
+        if (!isEpub && !/\.txt$/i.test(file.name) && file.type !== 'text/plain') {
+          throw new Error('Choose an EPUB or plain-text (.txt) file.');
+        }
+        const book = isEpub ? await readEpub(file, () => revision === sourceRevision) : null;
+        if (revision !== sourceRevision) return;
+        if (isEpub) {
+          const key = JSON.stringify([file.name, file.size, file.lastModified]);
+          const draftText = key === activeBookKey ? sourceText.value : undefined;
+          openBook(book, key, draftText);
+          cacheBook(key, book);
+          sourceStatus.textContent = 'EPUB opened. Choose a section to read.';
+          return;
+        }
+        const text = await file.text();
+        if (revision !== sourceRevision) return;
+        setBook(null);
+        setReadingText(text);
+        sourceStatus.textContent = 'Opened ' + file.name + '.';
+      } catch (error) {
+        if (revision === sourceRevision) sourceStatus.textContent = error.message;
+      }
+    });
+
+    async function extractArticle(address) {
+      const url = new URL(address);
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+        throw new Error('Enter a public HTTP or HTTPS URL.');
+      }
+
+      let response;
+      try {
+        response = await fetch(url, {
+          credentials: 'omit',
+          signal: AbortSignal.timeout(15000)
+        });
+      } catch {
+        throw new Error('The browser could not fetch this page. If the site blocks browser access, paste the article text above.');
+      }
+      if (!response.ok) throw new Error('The site returned HTTP ' + response.status + '.');
+
+      const type = response.headers.get('content-type') ?? '';
+      const raw = await response.text();
+      if (type.includes('text/plain')) return raw.trim();
+      if (!type.includes('html')) throw new Error('This URL did not return a web page or plain text.');
+
+      // Template contents stay inert while we select and extract text.
+      const page = document.createElement('template');
+      page.innerHTML = raw;
+      const root = page.content;
+      root.querySelectorAll('script, style, title, noscript, nav, footer, aside, form, template, [hidden]')
+        .forEach((element) => element.remove());
+      const article = root.querySelector('article') ?? root.querySelector('main, [role="main"]') ?? root;
+      const blocks = article.querySelectorAll('h1, h2, h3, h4, p, li, pre, blockquote');
+      return (blocks.length
+        ? Array.from(blocks)
+          .filter((block) => !block.querySelector('h1, h2, h3, h4, p, li, pre, blockquote'))
+          .map((block) => block.textContent.trim())
+          .filter(Boolean)
+          .join('\n\n')
+        : article.textContent.trim());
+    }
+
+    const urlStatus = byId('url-status');
+    byId('url-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const extract = byId('extract');
+      if (extract.disabled) return;
+      const revision = ++sourceRevision;
+      sourceStatus.textContent = '';
+      extract.disabled = true;
+      urlStatus.textContent = 'Extracting text…';
+      try {
+        const text = await extractArticle(byId('source-url').value.trim());
+        if (!text) throw new Error('No readable text was found.');
+        if (revision !== sourceRevision) {
+          urlStatus.textContent = 'Extraction finished after the source changed. Extract again to use the article.';
+          return;
+        }
+        setBook(null);
+        setReadingText(text);
+        urlStatus.textContent = 'Article loaded.';
+      } catch (error) {
+        urlStatus.textContent = error.message;
+      } finally {
+        extract.disabled = false;
+      }
+    });
+
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+
+    function activateTab(activeTab) {
+      captureBookScroll();
+      for (const tab of tabs) {
+        const selected = tab === activeTab;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        byId(tab.getAttribute('aria-controls')).hidden = !selected;
+      }
+      saveLocal('focusreader.tab', activeTab.id);
+      byId('load').textContent = activeTab.id === 'speed-tab' ? 'Load text' : 'Load in Speed Reader';
+      if (activeTab.id === 'bionic-tab') {
+        pauseSpeed();
+        queueConversion();
+      }
+    }
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => activateTab(tab));
+      tab.addEventListener('keydown', (event) => {
+        const nextIndex = {
+          ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          ArrowRight: (index + 1) % tabs.length,
+          Home: 0,
+          End: tabs.length - 1
+        }[event.key];
+        if (nextIndex === undefined) return;
+        event.preventDefault();
+        activateTab(tabs[nextIndex]);
+        tabs[nextIndex].focus();
+      });
+    });
+
+    const savedText = loadLocal(storageKey, sampleText);
+    setReadingText(savedText);
+    activateTab(tabs.find((tab) => tab.id === loadLocal('focusreader.tab', 'speed-tab')) ?? tabs[0]);
+
+    async function restoreRecentBook() {
+      const key = loadLocal(activeBookStorageKey, '');
+      if (!key) return;
+      const revision = sourceRevision;
+      const book = await readCachedBook(key);
+      if (book && revision === sourceRevision) openBook(book, key, savedText);
+    }
+
+    restoreRecentBook();
+  </script>
+</body>
+</html>
